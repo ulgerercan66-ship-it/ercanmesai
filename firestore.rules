@@ -1,0 +1,166 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'email',
+          'netSalary',
+          'monthlyDivisor',
+          'normalMultiplier',
+          'holidayMultiplier',
+          'extraPayments',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'email',
+          'netSalary',
+          'monthlyDivisor',
+          'normalMultiplier',
+          'holidayMultiplier',
+          'extraPayments',
+          'updatedAt'
+        ])
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 254
+        && data.netSalary is number
+        && data.netSalary >= 0
+        && data.netSalary <= 100000000
+        && data.monthlyDivisor is number
+        && data.monthlyDivisor > 0
+        && data.monthlyDivisor <= 744
+        && data.normalMultiplier is number
+        && data.normalMultiplier > 0
+        && data.normalMultiplier <= 20
+        && data.holidayMultiplier is number
+        && data.holidayMultiplier > 0
+        && data.holidayMultiplier <= 20
+        && data.extraPayments is list
+        && data.extraPayments.size() <= 50
+        && (
+          data.extraPayments.size() == 0 ||
+          (
+            data.extraPayments[0] is map &&
+            data.extraPayments[0].keys().hasAll(['id', 'name', 'amount', 'includeInOvertime']) &&
+            data.extraPayments[0].keys().hasOnly(['id', 'name', 'amount', 'includeInOvertime']) &&
+            data.extraPayments[0].id is string &&
+            data.extraPayments[0].name is string &&
+            data.extraPayments[0].amount is number &&
+            data.extraPayments[0].includeInOvertime is bool
+          )
+        )
+        && data.updatedAt is number;
+    }
+
+    function isValidEntry(data, userId, entryId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerId',
+          'date',
+          'hours',
+          'type',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'date',
+          'hours',
+          'type',
+          'note',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.id == entryId
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.date is string
+        && data.date.size() == 10
+        && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.hours is number
+        && data.hours > 0
+        && data.hours <= 24
+        && (data.type == 'normal' || data.type == 'holiday')
+        && (!('note' in data) || (data.note is string && data.note.size() <= 120))
+        && data.createdAt is number
+        && data.updatedAt is number;
+    }
+
+    // ===============================================================
+    // User Profiles (/users/{userId})
+    // ===============================================================
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidProfile(request.resource.data, userId);
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'email',
+          'netSalary',
+          'monthlyDivisor',
+          'normalMultiplier',
+          'holidayMultiplier',
+          'extraPayments',
+          'updatedAt'
+        ])
+        && isValidProfile(request.resource.data, userId);
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // =============================================================
+      // Overtime Entries (/users/{userId}/entries/{entryId})
+      // =============================================================
+      match /entries/{entryId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(entryId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(entryId)
+          && isValidEntry(request.resource.data, userId, entryId);
+        allow update: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(entryId)
+          && request.resource.data.id == resource.data.id
+          && request.resource.data.ownerId == resource.data.ownerId
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'date',
+            'hours',
+            'type',
+            'note',
+            'updatedAt'
+          ])
+          && isValidEntry(request.resource.data, userId, entryId);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(entryId);
+      }
+    }
+
+    // Default deny for everything else
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

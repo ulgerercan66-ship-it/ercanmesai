@@ -1,0 +1,6 @@
+{
+  "name": "NetMesai — Maaş ve Fazla Mesai Takip",
+  "description": "Türkiye İş Kanunu'na tam uyumlu, gizlilik odaklı mobil maaş ve fazla mesai takip uygulaması.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
